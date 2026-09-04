@@ -44,26 +44,26 @@ flowchart TD
         CWMetrics["CloudWatch EMF Metrics\n(Stock Events, Utilization %, Inconsistencies)"]
     end
 
-    Client -->|HTTP POST/GET| APIGW
-    APIGW -->|POST /godowns/{id}/receipts| CreateReceiptLambda
-    APIGW -->|POST /godowns/{id}/dispatches| CreateDispatchLambda
-    APIGW -->|GET /godowns, /capacity, /inventory| QueryLambdas
+    Client -->|"HTTP POST / GET"| APIGW
+    APIGW -->|"POST /godowns/:id/receipts"| CreateReceiptLambda
+    APIGW -->|"POST /godowns/:id/dispatches"| CreateDispatchLambda
+    APIGW -->|"GET /godowns, /capacity, /inventory"| QueryLambdas
 
-    CreateReceiptLambda -->|Atomic TransactWriteItems| DynamoDB
-    CreateDispatchLambda -->|Atomic TransactWriteItems| DynamoDB
-    CreateDispatchLambda -->|Enqueue Dispatch Job| DispatchQueue
-    QueryLambdas -->|GetItem / Query GSI1| DynamoDB
+    CreateReceiptLambda -->|"Atomic TransactWriteItems"| DynamoDB
+    CreateDispatchLambda -->|"Atomic TransactWriteItems"| DynamoDB
+    CreateDispatchLambda -->|"Enqueue Dispatch Job"| DispatchQueue
+    QueryLambdas -->|"GetItem / Query GSI1"| DynamoDB
 
-    DispatchQueue -->|Batch Event Source Mapping| DispatchWorkerLambda
-    DispatchQueue -.->|Dead-Letter after 3 retries| DispatchDLQ
-    DispatchWorkerLambda -->|Update Status to PROCESSED| DynamoDB
+    DispatchQueue -->|"Batch Event Source Mapping"| DispatchWorkerLambda
+    DispatchQueue -.->|"Dead-Letter after 3 retries"| DispatchDLQ
+    DispatchWorkerLambda -->|"Update Status to PROCESSED"| DynamoDB
 
-    DynamoDB -->|DynamoDB Streams: INSERT Movement| StreamProcessorLambda
-    StreamProcessorLambda -->|Emit EMF Metrics & Audit Capacity| CWMetrics
+    DynamoDB -->|"DynamoDB Streams: INSERT Movement"| StreamProcessorLambda
+    StreamProcessorLambda -->|"Emit EMF Metrics & Audit Capacity"| CWMetrics
 
-    ComputeLayer -.->|Report Errors| CWAlarms
-    DynamoDB -.->|Report Throttling| CWAlarms
-    DispatchDLQ -.->|Alert on Poison Pills| CWAlarms
+    ComputeLayer -.->|"Report Errors"| CWAlarms
+    DynamoDB -.->|"Report Throttling"| CWAlarms
+    DispatchDLQ -.->|"Alert on Poison Pills"| CWAlarms
 ```
 
 ### Core Architecture Highlights
