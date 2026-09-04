@@ -1,0 +1,26 @@
+{
+  "resource": "/godowns/{godownId}/receipts",
+  "path": "/godowns/GDN-ALPHA-01/receipts",
+  "httpMethod": "POST",
+  "headers": {
+    "Content-Type": "application/json",
+    "Idempotency-Key": "receipt-req-20260902-001"
+  },
+  "pathParameters": {
+    "godownId": "GDN-ALPHA-01"
+  },
+  "queryStringParameters": null,
+  "body": "{\"commodity\":\"WHEAT\",\"variety\":\"SHARBATI\",\"quantityKg\":50000,\"supplierId\":\"SUP-PUNJAB-99\",\"vehicleNumber\":\"PB-10-AZ-1234\"}",
+  "isBase64Encoded": false,
+  "requestContext": {
+    "accountId": "123456789012",
+    "resourceId": "rcp001",
+    "stage": "prod",
+    "requestId": "c6af9ac6-7b61-11e6-9a41-97e81d23cf7e",
+    "identity": {
+      "sourceIp": "127.0.0.1"
+    },
+    "httpMethod": "POST",
+    "path": "/prod/godowns/GDN-ALPHA-01/receipts"
+  }
+}

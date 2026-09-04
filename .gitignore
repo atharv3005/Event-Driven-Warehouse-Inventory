@@ -1,0 +1,34 @@
+# Node dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# TypeScript build outputs
+dist/
+*.tsbuildinfo
+
+# Jest test coverage
+coverage/
+.nyc_output/
+
+# AWS SAM build outputs & artifacts
+.aws-sam/
+.samconfig
+samconfig.toml
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# IDE and OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Temporary logs
+*.log

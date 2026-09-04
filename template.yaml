@@ -1,0 +1,591 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  GrainOS Event-Driven Warehouse Inventory Backend
+  Production-grade commodity storage backend with DynamoDB single-table design, SQS dispatch processing, and DynamoDB Streams.
+
+Parameters:
+  Environment:
+    Type: String
+    Default: prod
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+    Description: Deployment environment name
+  AlarmThresholdErrors:
+    Type: Number
+    Default: 1
+    Description: Threshold count for Lambda invocation errors to trigger alarm
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures:
+      - arm64
+    Timeout: 15
+    MemorySize: 512
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref InventoryTable
+        DISPATCH_QUEUE_URL: !Ref DispatchQueue
+        POWERTOOLS_SERVICE_NAME: GrainOS-InventoryBackend
+        POWERTOOLS_METRICS_NAMESPACE: GrainOS/Inventory
+        LOG_LEVEL: INFO
+        NODE_OPTIONS: "--enable-source-maps"
+
+Resources:
+  # =========================================================================
+  # API GATEWAY
+  # =========================================================================
+  GrainOSApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      TracingEnabled: true
+      Cors:
+        AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
+        AllowHeaders: "'Content-Type,Authorization,X-Requested-With,Idempotency-Key,idempotency-key,IDEMPOTENCY-KEY'"
+        AllowOrigin: "'*'"
+
+  # =========================================================================
+  # DYNAMODB SINGLE-TABLE
+  # =========================================================================
+  InventoryTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: GrainOS-InventoryTable
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  # =========================================================================
+  # SQS QUEUES (DISPATCH & DLQ)
+  # =========================================================================
+  DispatchDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: GrainOS-DispatchDLQ
+      MessageRetentionPeriod: 1209600 # 14 days
+
+  DispatchQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: GrainOS-DispatchQueue
+      VisibilityTimeout: 30
+      MessageRetentionPeriod: 1209600
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt DispatchDLQ.Arn
+        maxReceiveCount: 3
+
+  # =========================================================================
+  # LAMBDA FUNCTIONS
+  # =========================================================================
+
+  # 1. Health Function
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/health.handler
+      Description: Health check endpoint
+      Events:
+        HealthApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GrainOSApi
+            Path: /health
+            Method: GET
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: esm
+        OutExtension:
+          - .js=.mjs
+        EntryPoints:
+          - src/handlers/health.ts
+
+  # 2. Create Godown
+  CreateGodownFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/createGodown.handler
+      Description: Create a new godown warehouse facility
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref InventoryTable
+      Events:
+        CreateGodownApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GrainOSApi
+            Path: /godowns
+            Method: POST
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: esm
+        OutExtension:
+          - .js=.mjs
+        EntryPoints:
+          - src/handlers/createGodown.ts
+
+  # 3. Get Godown / List Godowns
+  GetGodownFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/getGodown.handler
+      Description: Retrieve godown details or list all godowns
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref InventoryTable
+      Events:
+        GetGodownByIdApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GrainOSApi
+            Path: /godowns/{godownId}
+            Method: GET
+        ListGodownsApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GrainOSApi
+            Path: /godowns
+            Method: GET
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: esm
+        OutExtension:
+          - .js=.mjs
+        EntryPoints:
+          - src/handlers/getGodown.ts
+
+  # 4. Get Capacity Overview
+  GetCapacityFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/getCapacity.handler
+      Description: Retrieve real-time capacity and commodity breakdown for a godown
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref InventoryTable
+      Events:
+        GetCapacityApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GrainOSApi
+            Path: /godowns/{godownId}/capacity
+            Method: GET
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: esm
+        OutExtension:
+          - .js=.mjs
+        EntryPoints:
+          - src/handlers/getCapacity.ts
+
+  # 5. Get Inventory
+  GetInventoryFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/getInventory.handler
+      Description: Retrieve commodity inventory for a godown
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref InventoryTable
+      Events:
+        GetInventoryApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GrainOSApi
+            Path: /godowns/{godownId}/inventory
+            Method: GET
+        GetInventoryByCommodityVarietyApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GrainOSApi
+            Path: /godowns/{godownId}/inventory/{commodity}/{variety}
+            Method: GET
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: esm
+        OutExtension:
+          - .js=.mjs
+        EntryPoints:
+          - src/handlers/getInventory.ts
+
+  # 6. Get Movements Ledger
+  GetMovementsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/getMovements.handler
+      Description: Retrieve stock movements ledger for a godown
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref InventoryTable
+      Events:
+        GetMovementsApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GrainOSApi
+            Path: /godowns/{godownId}/movements
+            Method: GET
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: esm
+        OutExtension:
+          - .js=.mjs
+        EntryPoints:
+          - src/handlers/getMovements.ts
+
+  # 7. Create Inward Receipt
+  CreateReceiptFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/createReceipt.handler
+      Description: Process inward grain receipt with atomic capacity update and idempotency
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref InventoryTable
+      Events:
+        CreateReceiptApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GrainOSApi
+            Path: /godowns/{godownId}/receipts
+            Method: POST
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: esm
+        OutExtension:
+          - .js=.mjs
+        EntryPoints:
+          - src/handlers/createReceipt.ts
+
+  # 8. Get Receipt
+  GetReceiptFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/getReceipt.handler
+      Description: Retrieve receipt record by ID
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref InventoryTable
+      Events:
+        GetReceiptDirectApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GrainOSApi
+            Path: /receipts/{receiptId}
+            Method: GET
+        GetReceiptNestedApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GrainOSApi
+            Path: /godowns/{godownId}/receipts/{receiptId}
+            Method: GET
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: esm
+        OutExtension:
+          - .js=.mjs
+        EntryPoints:
+          - src/handlers/getReceipt.ts
+
+  # 9. Create Outward Dispatch
+  CreateDispatchFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/createDispatch.handler
+      Description: Process outward grain dispatch with atomic stock decrement and SQS job queuing
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref InventoryTable
+        - SQSSendMessagePolicy:
+            QueueName: !GetAtt DispatchQueue.QueueName
+      Events:
+        CreateDispatchApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GrainOSApi
+            Path: /godowns/{godownId}/dispatches
+            Method: POST
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: esm
+        OutExtension:
+          - .js=.mjs
+        EntryPoints:
+          - src/handlers/createDispatch.ts
+
+  # 10. Get Dispatch / List Dispatches
+  GetDispatchFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/getDispatch.handler
+      Description: Retrieve dispatch details or query dispatches by status using GSI1
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref InventoryTable
+      Events:
+        GetDispatchDirectApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GrainOSApi
+            Path: /dispatches/{dispatchId}
+            Method: GET
+        GetDispatchNestedApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GrainOSApi
+            Path: /godowns/{godownId}/dispatches/{dispatchId}
+            Method: GET
+        ListDispatchesByGodownApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref GrainOSApi
+            Path: /godowns/{godownId}/dispatches
+            Method: GET
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: esm
+        OutExtension:
+          - .js=.mjs
+        EntryPoints:
+          - src/handlers/getDispatch.ts
+
+  # 11. Async SQS Dispatch Worker
+  DispatchWorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/dispatchWorker.handler
+      Description: Asynchronously consumes dispatch jobs, simulates ERP sync, and marks dispatches PROCESSED
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref InventoryTable
+        - SQSPollerPolicy:
+            QueueName: !GetAtt DispatchQueue.QueueName
+      Events:
+        DispatchQueueEvent:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt DispatchQueue.Arn
+            BatchSize: 10
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: esm
+        OutExtension:
+          - .js=.mjs
+        EntryPoints:
+          - src/handlers/dispatchWorker.ts
+
+  # 12. DynamoDB Streams Projection Processor
+  StreamProcessorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/handlers/streamProcessor.handler
+      Description: Processes DynamoDB Streams for stock movements, audits aggregate consistency, and emits EMF metrics
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref InventoryTable
+        - DynamoDBStreamReadPolicy:
+            TableName: !Ref InventoryTable
+            StreamArn: !GetAtt InventoryTable.StreamArn
+      Events:
+        DynamoDBStreamEvent:
+          Type: DynamoDB
+          Properties:
+            Stream: !GetAtt InventoryTable.StreamArn
+            StartingPosition: LATEST
+            BatchSize: 10
+            BisectBatchOnFunctionError: true
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Format: esm
+        OutExtension:
+          - .js=.mjs
+        EntryPoints:
+          - src/handlers/streamProcessor.ts
+
+  # =========================================================================
+  # CLOUDWATCH ALARMS (MONITORING & ALERTING)
+  # =========================================================================
+  LambdaErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "GrainOS-${Environment}-LambdaErrors"
+      AlarmDescription: "Alerts when any Lambda invocation error occurs across the backend services."
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: !Ref AlarmThresholdErrors
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  DynamoDBReadThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "GrainOS-${Environment}-DynamoDBReadThrottles"
+      AlarmDescription: "Alerts when DynamoDB read requests are throttled on the Inventory single-table."
+      Namespace: AWS/DynamoDB
+      MetricName: ReadThrottleEvents
+      Dimensions:
+        - Name: TableName
+          Value: !Ref InventoryTable
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  DynamoDBWriteThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "GrainOS-${Environment}-DynamoDBWriteThrottles"
+      AlarmDescription: "Alerts when DynamoDB write requests are throttled on the Inventory single-table."
+      Namespace: AWS/DynamoDB
+      MetricName: WriteThrottleEvents
+      Dimensions:
+        - Name: TableName
+          Value: !Ref InventoryTable
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  DispatchDLQAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "GrainOS-${Environment}-DispatchDLQMessages"
+      AlarmDescription: "Alerts when dispatch jobs fail processing and are routed to the Dead Letter Queue."
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt DispatchDLQ.QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+# =========================================================================
+# OUTPUTS
+# =========================================================================
+Outputs:
+  ApiEndpoint:
+    Description: Production URL for GrainOS API Gateway
+    Value: !Sub "https://${GrainOSApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
+
+  InventoryTableName:
+    Description: DynamoDB Single-Table Name
+    Value: !Ref InventoryTable
+
+  InventoryTableStreamArn:
+    Description: DynamoDB Stream ARN
+    Value: !GetAtt InventoryTable.StreamArn
+
+  DispatchQueueUrl:
+    Description: Amazon SQS Dispatch Queue URL
+    Value: !Ref DispatchQueue
+
+  DispatchDLQUrl:
+    Description: Amazon SQS Dispatch Dead Letter Queue URL
+    Value: !Ref DispatchDLQ
+
+  LambdaErrorsAlarmArn:
+    Description: ARN of the CloudWatch Alarm for Lambda Errors
+    Value: !GetAtt LambdaErrorsAlarm.Arn
+
+  DynamoDBReadThrottleAlarmArn:
+    Description: ARN of the CloudWatch Alarm for DynamoDB Read Throttling
+    Value: !GetAtt DynamoDBReadThrottleAlarm.Arn
+
+  DynamoDBWriteThrottleAlarmArn:
+    Description: ARN of the CloudWatch Alarm for DynamoDB Write Throttling
+    Value: !GetAtt DynamoDBWriteThrottleAlarm.Arn
+
+  DispatchDLQAlarmArn:
+    Description: ARN of the CloudWatch Alarm for SQS DLQ Messages
+    Value: !GetAtt DispatchDLQAlarm.Arn

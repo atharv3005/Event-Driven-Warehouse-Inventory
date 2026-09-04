@@ -1,0 +1,26 @@
+{
+  "resource": "/godowns/{godownId}/dispatches",
+  "path": "/godowns/GDN-ALPHA-01/dispatches",
+  "httpMethod": "POST",
+  "headers": {
+    "Content-Type": "application/json",
+    "Idempotency-Key": "dispatch-req-20260902-001"
+  },
+  "pathParameters": {
+    "godownId": "GDN-ALPHA-01"
+  },
+  "queryStringParameters": null,
+  "body": "{\"commodity\":\"WHEAT\",\"variety\":\"SHARBATI\",\"quantityKg\":20000,\"buyerId\":\"BUYER-ROLLER-FLOUR-MILLS\",\"vehicleNumber\":\"HR-26-BQ-5678\"}",
+  "isBase64Encoded": false,
+  "requestContext": {
+    "accountId": "123456789012",
+    "resourceId": "dsp001",
+    "stage": "prod",
+    "requestId": "e7bf0bd7-8c72-22f7-0b52-08f92e34dg8f",
+    "identity": {
+      "sourceIp": "127.0.0.1"
+    },
+    "httpMethod": "POST",
+    "path": "/prod/godowns/GDN-ALPHA-01/dispatches"
+  }
+}
