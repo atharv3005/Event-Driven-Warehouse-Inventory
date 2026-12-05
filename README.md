@@ -259,10 +259,11 @@ The entire serverless stack is defined in [`template.yaml`](template.yaml) using
    - `DispatchDLQ`: Dead-letter queue with 14-day retention.
 4. **Lambda Functions (`AWS::Serverless::Function`)**: 12 modular micro-functions bundled with esbuild (ESM, minification, tree-shaking, Node 22.x on ARM64).
 5. **CloudWatch Alarms (`AWS::CloudWatch::Alarm`)**:
-   - `LambdaErrorsAlarm`: Monitors `Errors` metric (Statistic: Sum, EvaluationPeriods: 1).
+   - `LambdaErrorsAlarm` & `LambdaErrorsSecondaryAlarm`: Monitor `Errors` metric across all 12 stack Lambdas (6 functions per alarm, Statistic: Sum, EvaluationPeriods: 1).
    - `DynamoDBReadThrottleAlarm`: Monitors `ReadThrottleEvents` on `InventoryTable`.
    - `DynamoDBWriteThrottleAlarm`: Monitors `WriteThrottleEvents` on `InventoryTable`.
    - `DispatchDLQAlarm`: Monitors `ApproximateNumberOfMessagesVisible >= 1` on `DispatchDLQ`.
+   - `StreamDLQAlarm`: Monitors `ApproximateNumberOfMessagesVisible >= 1` on `StreamDLQ`.
 
 ---
 
@@ -272,10 +273,12 @@ The entire serverless stack is defined in [`template.yaml`](template.yaml) using
 
 | Alarm Name | Metric | Namespace | Evaluation / Period | Threshold | Description |
 |---|---|---|---|---|---|
-| `LambdaErrorsAlarm` | `Errors` | `AWS/Lambda` | 1 period / 60s | $\ge 1$ | Alerts on unhandled Lambda errors across backend functions |
+| `LambdaErrorsAlarm` | `Errors` | `AWS/Lambda` | 1 period / 60s | $\ge 1$ | Alerts on unhandled Lambda errors across the first 6 backend functions |
+| `LambdaErrorsSecondaryAlarm` | `Errors` | `AWS/Lambda` | 1 period / 60s | $\ge 1$ | Alerts on unhandled Lambda errors across the remaining 6 backend functions |
 | `DynamoDBReadThrottleAlarm` | `ReadThrottleEvents` | `AWS/DynamoDB` | 1 period / 60s | $\ge 1$ | Alerts when DynamoDB read requests are throttled |
 | `DynamoDBWriteThrottleAlarm` | `WriteThrottleEvents` | `AWS/DynamoDB` | 1 period / 60s | $\ge 1$ | Alerts when DynamoDB write requests are throttled |
-| `DispatchDLQAlarm` | `ApproximateNumberOfMessagesVisible` | `AWS/SQS` | 1 period / 60s | $\ge 1$ | Alerts when failed dispatch jobs reach the Dead Letter Queue |
+| `DispatchDLQAlarm` | `ApproximateNumberOfMessagesVisible` | `AWS/SQS` | 1 period / 60s | $\ge 1$ | Alerts when failed dispatch jobs reach the Dispatch Dead Letter Queue |
+| `StreamDLQAlarm` | `ApproximateNumberOfMessagesVisible` | `AWS/SQS` | 1 period / 60s | $\ge 1$ | Alerts when failed DynamoDB Stream outbox records reach `StreamDLQ` |
 
 ### Custom CloudWatch EMF Metrics
 - `StockMovementEvents` (Count): Total stock movement transactions processed by stream.

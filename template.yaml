@@ -495,16 +495,16 @@ Resources:
   LambdaErrorsAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmName: !Sub "GrainOS-${Environment}-LambdaErrors"
-      AlarmDescription: "Alerts when any Lambda function in this stack reports an invocation error."
+      AlarmName: !Sub "GrainOS-${Environment}-LambdaErrors-1"
+      AlarmDescription: "Alerts when any of the first 6 Lambda functions in this stack reports an invocation error."
       EvaluationPeriods: 1
       Threshold: !Ref AlarmThresholdErrors
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
       Metrics:
         - Id: total_errors
-          Expression: "m1+m2+m3+m4+m5+m6+m7+m8+m9+m10+m11+m12"
-          Label: "Stack Lambda Errors"
+          Expression: "m1+m2+m3+m4+m5+m6"
+          Label: "Stack Lambda Errors (Group 1)"
           ReturnData: true
         - Id: m1
           MetricStat:
@@ -572,7 +572,22 @@ Resources:
             Period: 60
             Stat: Sum
           ReturnData: false
-        - Id: m7
+
+  LambdaErrorsSecondaryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "GrainOS-${Environment}-LambdaErrors-2"
+      AlarmDescription: "Alerts when any of the remaining 6 Lambda functions in this stack reports an invocation error."
+      EvaluationPeriods: 1
+      Threshold: !Ref AlarmThresholdErrors
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      Metrics:
+        - Id: total_errors
+          Expression: "m1+m2+m3+m4+m5+m6"
+          Label: "Stack Lambda Errors (Group 2)"
+          ReturnData: true
+        - Id: m1
           MetricStat:
             Metric:
               Namespace: AWS/Lambda
@@ -583,7 +598,7 @@ Resources:
             Period: 60
             Stat: Sum
           ReturnData: false
-        - Id: m8
+        - Id: m2
           MetricStat:
             Metric:
               Namespace: AWS/Lambda
@@ -594,7 +609,7 @@ Resources:
             Period: 60
             Stat: Sum
           ReturnData: false
-        - Id: m9
+        - Id: m3
           MetricStat:
             Metric:
               Namespace: AWS/Lambda
@@ -605,7 +620,7 @@ Resources:
             Period: 60
             Stat: Sum
           ReturnData: false
-        - Id: m10
+        - Id: m4
           MetricStat:
             Metric:
               Namespace: AWS/Lambda
@@ -616,7 +631,7 @@ Resources:
             Period: 60
             Stat: Sum
           ReturnData: false
-        - Id: m11
+        - Id: m5
           MetricStat:
             Metric:
               Namespace: AWS/Lambda
@@ -627,7 +642,7 @@ Resources:
             Period: 60
             Stat: Sum
           ReturnData: false
-        - Id: m12
+        - Id: m6
           MetricStat:
             Metric:
               Namespace: AWS/Lambda
@@ -744,8 +759,12 @@ Outputs:
     Value: !Ref StreamDLQ
 
   LambdaErrorsAlarmArn:
-    Description: ARN of the CloudWatch Alarm for Lambda Errors
+    Description: ARN of the CloudWatch Alarm for Lambda Errors (Group 1)
     Value: !GetAtt LambdaErrorsAlarm.Arn
+
+  LambdaErrorsSecondaryAlarmArn:
+    Description: ARN of the CloudWatch Alarm for Lambda Errors (Group 2)
+    Value: !GetAtt LambdaErrorsSecondaryAlarm.Arn
 
   DynamoDBReadThrottleAlarmArn:
     Description: ARN of the CloudWatch Alarm for DynamoDB Read Throttling
