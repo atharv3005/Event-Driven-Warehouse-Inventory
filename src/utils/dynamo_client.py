@@ -13,7 +13,7 @@ def get_table_name() -> str:
 
 
 def get_region() -> str:
-    return os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1"
+    return os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or "ap-southeast-2"
 
 
 def get_dynamodb_resource() -> Any:

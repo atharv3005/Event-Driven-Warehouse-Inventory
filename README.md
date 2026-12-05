@@ -384,18 +384,18 @@ npm run test:coverage
 ## AWS Deployment
 
 ### Prerequisites
-- AWS CLI configured (`aws configure`)
+- AWS CLI configured (`aws configure` — default region: `ap-southeast-2`)
 - AWS SAM CLI installed
 
-### Deploy to AWS Cloud
+### Deploy to AWS Cloud (`ap-southeast-2`)
 ```bash
-# 1. Build Lambda packages using SAM esbuild
+# 1. Build Lambda packages using SAM
 sam build
 
-# 2. Deploy using guided interactive setup
+# 2. Deploy using guided interactive setup (select region: ap-southeast-2)
 sam deploy --guided
 
-# 3. Subsequent deployments
+# 3. Subsequent deployments (uses saved region = "ap-southeast-2" in samconfig.toml)
 sam deploy
 ```
 

@@ -1,3 +1,2 @@
-boto3>=1.35.0
 pydantic>=2.10.0
 aws-lambda-powertools>=3.4.0

@@ -1,4 +1,5 @@
 -r src/requirements.txt
+boto3>=1.35.0
 pytest>=8.3.0
 moto[dynamodb,sqs]>=5.0.0
 pyyaml>=6.0.2
