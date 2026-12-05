@@ -34,6 +34,36 @@ Globals:
 
 Resources:
   # =========================================================================
+  # COGNITO AUTHENTICATION
+  # =========================================================================
+  CognitoUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub "GrainOS-${Environment}-UserPool"
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+
+  CognitoUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub "GrainOS-${Environment}-AppClient"
+      UserPoolId: !Ref CognitoUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_ADMIN_USER_PASSWORD_AUTH
+
+  # =========================================================================
   # API GATEWAY
   # =========================================================================
   GrainOSApi:
@@ -41,6 +71,14 @@ Resources:
     Properties:
       StageName: prod
       TracingEnabled: true
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        AddDefaultAuthorizerToCorsPreflight: false
+        Authorizers:
+          CognitoAuthorizer:
+            UserPoolArn: !GetAtt CognitoUserPool.Arn
+            Identity:
+              Header: Authorization
       Cors:
         AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
         AllowHeaders: "'Content-Type,Authorization,X-Requested-With,Idempotency-Key,idempotency-key,IDEMPOTENCY-KEY'"
@@ -676,6 +714,14 @@ Outputs:
   ApiEndpoint:
     Description: Production URL for GrainOS API Gateway
     Value: !Sub "https://${GrainOSApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
+
+  CognitoUserPoolId:
+    Description: Amazon Cognito User Pool ID
+    Value: !Ref CognitoUserPool
+
+  CognitoUserPoolClientId:
+    Description: Amazon Cognito App Client ID
+    Value: !Ref CognitoUserPoolClient
 
   InventoryTableName:
     Description: DynamoDB Single-Table Name

@@ -103,6 +103,35 @@ class TestSamTemplateAndAlarms:
         sqs_stmt = [s for s in statements if "sqs:SendMessage" in s["Action"]][0]
         assert len(sqs_stmt["Resource"]) == 2
 
+    def test_cognito_authorizer_protects_all_api_endpoints(self):
+        _, tpl = _load_template()
+        resources = tpl["Resources"]
+        pool = resources["CognitoUserPool"]
+        assert pool["Type"] == "AWS::Cognito::UserPool"
+        assert pool["Properties"]["AdminCreateUserConfig"]["AllowAdminCreateUserOnly"] is True
+
+        client = resources["CognitoUserPoolClient"]
+        assert client["Type"] == "AWS::Cognito::UserPoolClient"
+        assert client["Properties"]["GenerateSecret"] is False
+        assert client["Properties"]["ExplicitAuthFlows"] == ["ALLOW_ADMIN_USER_PASSWORD_AUTH"]
+
+        api_auth = resources["GrainOSApi"]["Properties"]["Auth"]
+        assert api_auth["DefaultAuthorizer"] == "CognitoAuthorizer"
+        assert api_auth["AddDefaultAuthorizerToCorsPreflight"] is False
+        assert "CognitoAuthorizer" in api_auth["Authorizers"]
+
+        for name, res in resources.items():
+            if res.get("Type") == "AWS::Serverless::Function":
+                for evt in (res["Properties"].get("Events") or {}).values():
+                    if evt.get("Type") == "Api":
+                        assert evt["Properties"].get("Auth", {}).get("Authorizer") != "NONE", (
+                            f"Unauthenticated endpoint found in {name}"
+                        )
+
+        outputs = tpl["Outputs"]
+        assert "CognitoUserPoolId" in outputs
+        assert "CognitoUserPoolClientId" in outputs
+
     def test_outputs_and_python_handlers_exist(self):
         _, tpl = _load_template()
         outputs = tpl["Outputs"]
