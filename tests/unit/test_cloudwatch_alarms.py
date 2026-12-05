@@ -40,6 +40,8 @@ class TestSamTemplateAndAlarms:
         assert props["GlobalSecondaryIndexes"][0]["IndexName"] == "GSI1"
         assert props["TimeToLiveSpecification"]["AttributeName"] == "ttl"
         assert props["TimeToLiveSpecification"]["Enabled"] is True
+        assert props["PointInTimeRecoverySpecification"]["PointInTimeRecoveryEnabled"] is False
+        assert tpl["Resources"]["GrainOSApi"]["Properties"]["TracingEnabled"] is False
 
     def test_sqs_dispatch_queue_with_dlq_redrive(self):
         _, tpl = _load_template()
