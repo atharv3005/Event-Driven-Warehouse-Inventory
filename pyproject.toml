@@ -1,0 +1,10 @@
+[project]
+name = "grainos-warehouse-inventory-backend"
+version = "1.0.0"
+description = "Event-Driven Warehouse Inventory Backend built with Python 3.13, AWS Lambda, DynamoDB, API Gateway, SQS, and AWS SAM"
+requires-python = ">=3.13"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-v"

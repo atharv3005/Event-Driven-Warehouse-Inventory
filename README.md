@@ -144,13 +144,23 @@ flowchart TD
 5. Partial batch failures return `batchItemFailures` so SQS retries only failed messages.
 6. Messages exceeding `maxReceiveCount: 3` are automatically moved to `DispatchDLQ`.
 
-### 4. DynamoDB Streams Projection Flow
-1. DynamoDB Stream captures `INSERT` events on `MOVEMENT#` records.
-2. `streamProcessor` unmarshalls the stream record and extracts movement type, commodity, variety, and quantity.
-3. Emits CloudWatch EMF metrics for throughput tracking (`StockMovementEvents`, `StreamInwardReceivedKg`, `StreamOutwardDispatchedKg`).
+### 4. DynamoDB Streams Outbox & Projection Flow
+1. DynamoDB Stream captures `INSERT` events on `DISPATCH#` and `MOVEMENT#` records with `ReportBatchItemFailures`, `BisectBatchOnFunctionError: true`, `MaximumRetryAttempts: 3`, and an `OnFailure` SQS destination (`StreamDLQ`).
+2. For `DISPATCH#` (`status: PENDING`), `stream_processor` publishes the dispatch job to `DispatchQueue` (Transactional Outbox pattern). If SQS fails, only that record's `SequenceNumber` is returned in `batchItemFailures` for retry; after 3 failed attempts, the stream failure metadata is sent to `StreamDLQ`.
+3. For `MOVEMENT#`, `stream_processor` atomically claims `STREAM_EVENT#<eventID>` in DynamoDB (`ConditionExpression: attribute_not_exists(PK)`) so retries never double-count CloudWatch EMF metrics (`StockMovementEvents`, `StreamInwardReceivedKg`, `StreamOutwardDispatchedKg`).
 4. Queries godown record to verify aggregate consistency:
    $$\text{currentStockKg} + \text{availableCapacityKg} = \text{capacityKg}$$
 5. If aggregate sum matches total capacity, emits `GodownUtilizationPct` metric; if inconsistency detected, logs critical alert and emits `CapacityInconsistencyDetected`.
+
+### 5. Failed Dispatch Recovery (`StreamDLQ` & `DispatchDLQ`)
+- **If an event lands in `StreamDLQ` (DynamoDB Stream `OnFailure` destination)**:
+  - **Important**: AWS Lambda's DynamoDB Stream `OnFailure` destination writes **stream position metadata** (`DDBStreamBatchInfo` containing `shardId`, `startSequenceNumber`, `endSequenceNumber`, `streamArn`), **not the full DynamoDB item**.
+  - **How to recover**:
+    1. Read the `StreamDLQ` message to identify the affected `shardId` and sequence number window (or query `InventoryTable` `GSI1` for `STATUS#PENDING` dispatches).
+    2. Retrieve the original item from DynamoDB (or read the stream record via `dynamodb:GetShardIterator` + `GetRecords` within DynamoDB Streams' 24-hour retention window).
+    3. Fix the underlying issue (for example, queue permissions or SQS availability) and re-enqueue the `DispatchJobMessage` JSON to `DispatchQueue` (or update the dispatch status after manual fulfillment).
+- **If a message lands in `DispatchDLQ` (SQS worker failure after 3 retries)**:
+  - `DispatchDLQ` contains the full `DispatchJobMessage` JSON payload. After resolving the downstream error, redrive the message from `DispatchDLQ` back to `DispatchQueue`. `dispatch_worker` enforces idempotency with a DynamoDB condition (`#status = PENDING`) so duplicate deliveries are safely ignored.
 
 ---
 

@@ -1,0 +1,4 @@
+-r src/requirements.txt
+pytest>=8.3.0
+moto[dynamodb,sqs]>=5.0.0
+pyyaml>=6.0.2
