@@ -1,5 +1,6 @@
 """Async SQS dispatch batch consumer Lambda handler."""
 
+from decimal import Decimal
 import json
 from typing import Any
 from services.dispatch_service import dispatch_service
@@ -27,7 +28,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 },
             )
 
-            body = json.loads(record["body"])
+            body = json.loads(record["body"], parse_float=Decimal)
             validated_job = validate_payload(DispatchJobMessageSchema, body)
             dispatch_service.process_dispatch_job(validated_job)
 

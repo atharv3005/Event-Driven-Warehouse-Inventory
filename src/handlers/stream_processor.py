@@ -1,5 +1,6 @@
 """DynamoDB Streams outbox publisher & projection/capacity audit Lambda handler."""
 
+from decimal import Decimal
 import time
 from typing import Any
 from boto3.dynamodb.types import TypeDeserializer
@@ -9,6 +10,7 @@ from repositories.godown_repository import godown_repository
 from utils.dynamo_client import from_dynamodb_value, get_table
 from utils.logger import logger
 from utils.metrics import MetricUnit, flush_metrics, metrics
+from utils.response import serialize_json
 from utils.sqs_client import get_dispatch_queue_url, get_sqs_client
 
 _deserializer = TypeDeserializer()
@@ -68,7 +70,7 @@ def _publish_dispatch_outbox(item: dict[str, Any]) -> None:
 
     get_sqs_client().send_message(
         QueueUrl=queue_url,
-        MessageBody=job_message.model_dump_json(),
+        MessageBody=serialize_json(job_message.model_dump(exclude_none=True)),
         MessageAttributes={
             "DispatchId": {"DataType": "String", "StringValue": job_message.dispatchId},
             "GodownId": {"DataType": "String", "StringValue": job_message.godownId},
@@ -90,7 +92,7 @@ def _process_movement_projection(unmarshalled: dict[str, Any], event_id: str | N
     movement_type = unmarshalled.get("type")
     commodity = unmarshalled.get("commodity")
     variety = unmarshalled.get("variety")
-    quantity_kg = unmarshalled.get("quantityKg", 0)
+    quantity_kg = unmarshalled.get("quantityKg", Decimal(0))
 
     logger.info(
         "Processing stock movement stream projection",

@@ -1,9 +1,24 @@
 """API Gateway proxy response and domain error handling helpers."""
 
+from decimal import Decimal
 import json
 from typing import Any, Optional
 from domain.errors import DomainError, ValidationError
 from utils.logger import logger
+
+
+def _json_default(obj: Any) -> Any:
+    """Convert Decimal values to JSON numbers only when serializing JSON."""
+    if isinstance(obj, Decimal):
+        if obj == obj.to_integral_value():
+            return int(obj)
+        return float(obj)
+    raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
+
+
+def serialize_json(data: Any) -> str:
+    """Serialize data to JSON, converting Decimals only at the JSON boundary."""
+    return json.dumps(data, default=_json_default)
 
 
 def parse_json_body(event: dict[str, Any]) -> Any:
@@ -11,7 +26,7 @@ def parse_json_body(event: dict[str, Any]) -> Any:
     if not raw:
         return {}
     try:
-        return json.loads(raw)
+        return json.loads(raw, parse_float=Decimal)
     except (json.JSONDecodeError, TypeError) as exc:
         raise ValidationError("Invalid JSON in request body") from exc
 
@@ -32,7 +47,7 @@ def build_response(
     return {
         "statusCode": status_code,
         "headers": headers,
-        "body": body if isinstance(body, str) else json.dumps(body),
+        "body": body if isinstance(body, str) else serialize_json(body),
     }
 
 

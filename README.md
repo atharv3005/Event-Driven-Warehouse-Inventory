@@ -114,16 +114,16 @@ flowchart TD
 ## Event Flows
 
 ### 1. Inward Goods Receipt Flow
-1. Client sends `POST /godowns/{godownId}/receipts` with payload (commodity, variety, quantity, supplier, vehicle).
-2. `createReceipt` checks idempotency cache in DynamoDB.
-3. Pre-validates godown capacity (`availableCapacityKg >= requestedKg`).
-4. Executes atomic `TransactWriteItems` across 4 items:
-   - **Godown**: `currentStockKg += qty`, `availableCapacityKg -= qty` (Condition: `availableCapacityKg >= qty`).
-   - **Receipt**: Writes `RECEIPT#<id>` record.
+1. Client sends `POST /godowns/{godownId}/receipts` with weighbridge payload (`commodity`, `variety`, `grossWeightKg`, `tareWeightKg`, `supplierId`, `vehicleNumber`). Client-supplied `netWeightKg` or `quantityKg` is rejected (`400`).
+2. Server validates `grossWeightKg > 0`, `tareWeightKg >= 0`, `tareWeightKg < grossWeightKg`, trims/uppercases `vehicleNumber`, and computes `netWeightKg = grossWeightKg - tareWeightKg` using exact `Decimal` arithmetic.
+3. `createReceipt` checks idempotency cache in DynamoDB and pre-validates godown capacity (`availableCapacityKg >= netWeightKg`).
+4. Executes atomic `TransactWriteItems` across 4 items using `netWeightKg`:
+   - **Godown**: `currentStockKg += netWeightKg`, `availableCapacityKg -= netWeightKg` (Condition: `availableCapacityKg >= netWeightKg`).
+   - **Receipt**: Writes `RECEIPT#<id>` record storing `grossWeightKg`, `tareWeightKg`, `netWeightKg`, and `quantityKg`.
    - **Movement Ledger**: Writes `MOVEMENT#<timestamp>#<id>` (`RECEIPT`).
-   - **Inventory**: Atomic upsert `INVENTORY#<commodity>#<variety>` (`quantityKg += qty`).
+   - **Inventory**: Atomic upsert `INVENTORY#<commodity>#<variety>` (`quantityKg += netWeightKg`).
    - *(Optional)* Writes `IDEMPOTENCY#<key>` lock record.
-5. Returns `201 Created` with receipt details.
+5. Returns `201 Created` with receipt and weight details.
 
 ### 2. Outward Dispatch Flow
 1. Client sends `POST /godowns/{godownId}/dispatches` with dispatch details.
@@ -176,14 +176,15 @@ flowchart TD
 - `GET /godowns/{godownId}/movements`: Query movement ledger with filters (`limit`, `type`, `startTime`, `endTime`).
 
 ### Inward Receipts (Goods Receipt)
-- `POST /godowns/{godownId}/receipts`: Record inward grain receipt.
+- `POST /godowns/{godownId}/receipts`: Record inward grain weighbridge receipt (`netWeightKg` is computed server-side from `grossWeightKg - tareWeightKg`; client-supplied `netWeightKg` or `quantityKg` is rejected with `400`).
   - **Headers**: `Idempotency-Key` (optional, string)
   - **Request Body**:
     ```json
     {
       "commodity": "WHEAT",
       "variety": "SHARBATI",
-      "quantityKg": 50000,
+      "grossWeightKg": 62500,
+      "tareWeightKg": 12500,
       "supplierId": "SUP-PUNJAB-99",
       "vehicleNumber": "PB-10-AZ-1234"
     }
@@ -198,6 +199,9 @@ flowchart TD
         "commodity": "WHEAT",
         "variety": "SHARBATI",
         "sku": "WHEAT-SHARBATI",
+        "grossWeightKg": 62500,
+        "tareWeightKg": 12500,
+        "netWeightKg": 50000,
         "quantityKg": 50000,
         "supplierId": "SUP-PUNJAB-99",
         "vehicleNumber": "PB-10-AZ-1234",

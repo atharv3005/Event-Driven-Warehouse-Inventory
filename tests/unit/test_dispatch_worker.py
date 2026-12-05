@@ -1,6 +1,7 @@
 """Unit tests for SQS dispatch worker using moto (mirrors dispatchWorker.test.ts + idempotency)."""
 
 from datetime import datetime, timezone
+from decimal import Decimal
 import json
 from handlers.dispatch_worker import handler
 
@@ -54,6 +55,61 @@ class TestDispatchWorker:
 
         updated = mocked_aws["table"].get_item(
             Key={"PK": "DISPATCH#DSP-TEST-001", "SK": "METADATA"}
+        )["Item"]
+        assert updated["status"] == "PROCESSED"
+
+    def test_process_decimal_dispatch_message_and_emit_metrics(
+        self, mocked_aws, lambda_context, capsys
+    ):
+        created_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        mocked_aws["table"].put_item(
+            Item={
+                "PK": "DISPATCH#DSP-DEC-001",
+                "SK": "METADATA",
+                "GSI1PK": "GODOWN#GDN-DEC-01",
+                "GSI1SK": f"STATUS#PENDING#DATE#{created_at}",
+                "dispatchId": "DSP-DEC-001",
+                "godownId": "GDN-DEC-01",
+                "commodity": "WHEAT",
+                "variety": "SHARBATI",
+                "quantityKg": Decimal("350.15"),
+                "buyerId": "BUYER-01",
+                "vehicleNumber": "MH-01-CC-3333",
+                "status": "PENDING",
+                "createdAt": created_at,
+            }
+        )
+
+        event = {
+            "Records": [
+                {
+                    "messageId": "msg-dec-001",
+                    "receiptHandle": "rh-dec-001",
+                    "body": json.dumps(
+                        {
+                            "dispatchId": "DSP-DEC-001",
+                            "godownId": "GDN-DEC-01",
+                            "commodity": "WHEAT",
+                            "variety": "SHARBATI",
+                            "quantityKg": 350.15,
+                            "buyerId": "BUYER-01",
+                            "vehicleNumber": "MH-01-CC-3333",
+                            "timestamp": created_at,
+                        }
+                    ),
+                    "attributes": {"ApproximateReceiveCount": "1"},
+                    "eventSource": "aws:sqs",
+                }
+            ]
+        }
+
+        res = handler(event, lambda_context)
+        assert res["batchItemFailures"] == []
+        out = capsys.readouterr().out
+        assert "DispatchFulfillmentKg" in out
+        assert "350.15" in out
+        updated = mocked_aws["table"].get_item(
+            Key={"PK": "DISPATCH#DSP-DEC-001", "SK": "METADATA"}
         )["Item"]
         assert updated["status"] == "PROCESSED"
 

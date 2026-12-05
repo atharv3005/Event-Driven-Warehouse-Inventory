@@ -1,6 +1,7 @@
 """Inventory repository for single-table queries and atomic DynamoDB transactions."""
 
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any, Optional
 from boto3.dynamodb.conditions import Attr, Key
 from boto3.dynamodb.types import TypeSerializer
@@ -138,6 +139,27 @@ class InventoryRepository:
         variety_upper = receipt.variety.upper()
         sku = (receipt.sku or format_sku(receipt.commodity, receipt.variety)).upper()
 
+        receipt_item: dict[str, Any] = {
+            "PK": f"RECEIPT#{receipt.receiptId}",
+            "SK": "METADATA",
+            "receiptId": receipt.receiptId,
+            "godownId": receipt.godownId,
+            "commodity": receipt.commodity,
+            "variety": receipt.variety,
+            "sku": sku,
+            "quantityKg": receipt.quantityKg,
+            "supplierId": receipt.supplierId,
+            "vehicleNumber": receipt.vehicleNumber,
+            "receivedAt": receipt.receivedAt,
+            "status": receipt.status,
+        }
+        if receipt.grossWeightKg is not None:
+            receipt_item["grossWeightKg"] = receipt.grossWeightKg
+        if receipt.tareWeightKg is not None:
+            receipt_item["tareWeightKg"] = receipt.tareWeightKg
+        if receipt.netWeightKg is not None:
+            receipt_item["netWeightKg"] = receipt.netWeightKg
+
         transact_items: list[dict[str, Any]] = [
             {
                 "Update": {
@@ -157,22 +179,7 @@ class InventoryRepository:
             {
                 "Put": {
                     "TableName": table_name,
-                    "Item": _serialize_map(
-                        {
-                            "PK": f"RECEIPT#{receipt.receiptId}",
-                            "SK": "METADATA",
-                            "receiptId": receipt.receiptId,
-                            "godownId": receipt.godownId,
-                            "commodity": receipt.commodity,
-                            "variety": receipt.variety,
-                            "sku": sku,
-                            "quantityKg": receipt.quantityKg,
-                            "supplierId": receipt.supplierId,
-                            "vehicleNumber": receipt.vehicleNumber,
-                            "receivedAt": receipt.receivedAt,
-                            "status": receipt.status,
-                        }
-                    ),
+                    "Item": _serialize_map(receipt_item),
                     "ConditionExpression": "attribute_not_exists(PK)",
                 }
             },
@@ -269,7 +276,7 @@ class InventoryRepository:
                     godown_item = godown_res.get("Item")
                     if not godown_item:
                         raise GodownNotFoundError(receipt.godownId) from exc
-                    available_kg = from_dynamodb_value(godown_item.get("availableCapacityKg", 0))
+                    available_kg = from_dynamodb_value(godown_item.get("availableCapacityKg", Decimal(0)))
                     raise CapacityExceededError(
                         receipt.godownId, receipt.quantityKg, available_kg
                     ) from exc
@@ -415,7 +422,7 @@ class InventoryRepository:
                     inv = self.get_inventory_item(
                         dispatch.godownId, dispatch.commodity, dispatch.variety
                     )
-                    available_stock = inv.quantityKg if inv else 0
+                    available_stock = inv.quantityKg if inv else Decimal(0)
                     raise InsufficientStockError(
                         dispatch.godownId,
                         dispatch.commodity,

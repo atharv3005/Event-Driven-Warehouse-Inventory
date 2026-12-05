@@ -1,6 +1,7 @@
 """Dispatch business logic service (Transactional Outbox via DynamoDB Streams)."""
 
 from datetime import datetime, timezone
+from decimal import Decimal
 import json
 import time
 from typing import Optional
@@ -25,6 +26,7 @@ from repositories.idempotency_repository import IdempotencyRepository, idempoten
 from repositories.inventory_repository import InventoryRepository, inventory_repository
 from utils.logger import logger
 from utils.metrics import MetricUnit, metrics
+from utils.response import serialize_json
 from validation.schemas import CreateDispatchSchema, DispatchJobMessageSchema
 
 
@@ -72,7 +74,7 @@ class DispatchService:
             cached = self.idempotency_repo.get_idempotency_record(idempotency_key)
             if cached:
                 logger.info("Idempotency hit for outward dispatch", extra={"idempotencyKey": idempotency_key})
-                return Dispatch(**json.loads(cached.responseBody)), True
+                return Dispatch(**json.loads(cached.responseBody, parse_float=Decimal)), True
 
         godown = self.godown_repo.get_godown_by_id(godown_id)
         if not godown:
@@ -81,7 +83,7 @@ class DispatchService:
         inventory = self.inventory_repo.get_inventory_item(
             godown_id, input_data.commodity, input_data.variety
         )
-        available_stock = inventory.quantityKg if inventory else 0
+        available_stock = inventory.quantityKg if inventory else Decimal(0)
         if available_stock < input_data.quantityKg:
             raise InsufficientStockError(
                 godown_id,
@@ -127,7 +129,7 @@ class DispatchService:
             idempotency_record = IdempotencyRecord(
                 idempotencyKey=idempotency_key,
                 responseCode=202,
-                responseBody=dispatch.model_dump_json(),
+                responseBody=serialize_json(dispatch.model_dump(exclude_none=True)),
                 createdAt=now,
                 ttl=ttl,
             )

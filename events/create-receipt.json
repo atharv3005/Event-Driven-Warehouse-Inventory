@@ -10,7 +10,7 @@
     "godownId": "GDN-ALPHA-01"
   },
   "queryStringParameters": null,
-  "body": "{\"commodity\":\"WHEAT\",\"variety\":\"SHARBATI\",\"quantityKg\":50000,\"supplierId\":\"SUP-PUNJAB-99\",\"vehicleNumber\":\"PB-10-AZ-1234\"}",
+  "body": "{\"commodity\":\"WHEAT\",\"variety\":\"SHARBATI\",\"grossWeightKg\":62500,\"tareWeightKg\":12500,\"supplierId\":\"SUP-PUNJAB-99\",\"vehicleNumber\":\"PB-10-AZ-1234\"}",
   "isBase64Encoded": false,
   "requestContext": {
     "accountId": "123456789012",

@@ -4,7 +4,7 @@ from typing import Any
 from domain.errors import ValidationError
 from services.dispatch_service import dispatch_service
 from utils.logger import logger
-from utils.metrics import metrics
+from utils.metrics import flush_metrics
 from utils.response import accepted, handle_error, parse_json_body
 from validation.schemas import CreateDispatchSchema, validate_payload
 
@@ -36,7 +36,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         if idempotent_replay:
             resp_headers["X-Idempotent-Replay"] = "true"
 
-        metrics.flush_metrics()
+        flush_metrics()
         return accepted(dispatch.model_dump(exclude_none=True), resp_headers)
     except Exception as exc:
         return handle_error(exc)

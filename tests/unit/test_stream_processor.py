@@ -1,5 +1,6 @@
 """Unit tests for DynamoDB stream processor using moto (mirrors streamProcessor.test.ts + outbox & dedup)."""
 
+from decimal import Decimal
 import json
 import handlers.stream_processor as sp_module
 from handlers.stream_processor import handler
@@ -275,3 +276,82 @@ class TestStreamProcessor:
         assert res2["batchItemFailures"] == []
         out2 = capsys.readouterr().out
         assert "StockMovementEvents" not in out2
+
+    def test_decimal_stock_movement_and_dispatch_outbox_with_exact_consistency_and_metrics(
+        self, mocked_aws, lambda_context, capsys
+    ):
+        sp_module._processed_event_ids.clear()
+        mocked_aws["table"].put_item(
+            Item={
+                "PK": "GODOWN#GDN-DEC-01",
+                "SK": "METADATA",
+                "godownId": "GDN-DEC-01",
+                "name": "Decimal Godown",
+                "location": "Punjab",
+                "capacityKg": Decimal("1000"),
+                "currentStockKg": Decimal("80.2"),
+                "availableCapacityKg": Decimal("919.8"),
+                "createdAt": "2026-09-02T09:00:00Z",
+                "updatedAt": "2026-09-02T10:00:00Z",
+            }
+        )
+
+        stream_event = {
+            "Records": [
+                {
+                    "eventID": "evt-dec-mov-001",
+                    "eventName": "INSERT",
+                    "dynamodb": {
+                        "SequenceNumber": "5001",
+                        "NewImage": {
+                            "PK": {"S": "GODOWN#GDN-DEC-01"},
+                            "SK": {"S": "MOVEMENT#2026-09-02T10:00:00Z#MOV-DEC-001"},
+                            "movementId": {"S": "MOV-DEC-001"},
+                            "godownId": {"S": "GDN-DEC-01"},
+                            "type": {"S": "RECEIPT"},
+                            "commodity": {"S": "WHEAT"},
+                            "variety": {"S": "SHARBATI"},
+                            "quantityKg": {"N": "80.2"},
+                            "referenceId": {"S": "RCP-DEC-001"},
+                            "timestamp": {"S": "2026-09-02T10:00:00Z"},
+                        },
+                    },
+                },
+                {
+                    "eventID": "evt-dec-dsp-001",
+                    "eventName": "INSERT",
+                    "dynamodb": {
+                        "SequenceNumber": "5002",
+                        "NewImage": {
+                            "PK": {"S": "DISPATCH#DSP-DEC-OUTBOX"},
+                            "SK": {"S": "METADATA"},
+                            "dispatchId": {"S": "DSP-DEC-OUTBOX"},
+                            "godownId": {"S": "GDN-DEC-01"},
+                            "commodity": {"S": "WHEAT"},
+                            "variety": {"S": "SHARBATI"},
+                            "quantityKg": {"N": "19.75"},
+                            "buyerId": {"S": "BUYER-01"},
+                            "vehicleNumber": {"S": "HR-26-9999"},
+                            "status": {"S": "PENDING"},
+                            "createdAt": {"S": "2026-09-02T10:05:00Z"},
+                        },
+                    },
+                },
+            ]
+        }
+
+        res = handler(stream_event, lambda_context)
+        assert res["batchItemFailures"] == []
+
+        out = capsys.readouterr().out
+        assert "StreamInwardReceivedKg" in out
+        assert "80.2" in out
+        assert "GodownUtilizationPct" in out
+        assert "CapacityInconsistencyDetected" not in out
+
+        msgs = mocked_aws["sqs_client"].receive_message(
+            QueueUrl=mocked_aws["queue_url"], MaxNumberOfMessages=10
+        ).get("Messages", [])
+        assert len(msgs) == 1
+        queued = json.loads(msgs[0]["Body"], parse_float=Decimal)
+        assert queued["quantityKg"] == Decimal("19.75")

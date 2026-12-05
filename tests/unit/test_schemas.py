@@ -1,6 +1,7 @@
 """Unit tests for Pydantic validation schemas (mirrors schemas.test.ts)."""
 
 from datetime import datetime, timezone
+from decimal import Decimal
 import pytest
 from domain.errors import ValidationError
 from validation.schemas import (
@@ -44,40 +45,77 @@ class TestCreateGodownSchema:
 
 
 class TestCreateReceiptSchema:
-    def test_valid_receipt_payload(self):
+    def test_valid_receipt_payload_and_vehicle_normalization(self):
         data = {
             "commodity": "WHEAT",
             "variety": "SHARBATI",
-            "quantityKg": 25000,
+            "grossWeightKg": 35000,
+            "tareWeightKg": 10000,
+            "supplierId": "SUP-001",
+            "vehicleNumber": "  pb-01-ab-1234  ",
+        }
+        result = validate_payload(CreateReceiptSchema, data)
+        assert result.grossWeightKg == Decimal("35000")
+        assert result.tareWeightKg == Decimal("10000")
+        assert result.netWeightKg == Decimal("25000")
+        assert isinstance(result.netWeightKg, Decimal)
+        assert result.vehicleNumber == "PB-01-AB-1234"
+
+    def test_decimal_weights_preserve_exact_precision_and_zero_tare(self):
+        result = validate_payload(
+            CreateReceiptSchema,
+            {
+                "commodity": "WHEAT",
+                "variety": "SHARBATI",
+                "grossWeightKg": Decimal("1000.3"),
+                "tareWeightKg": Decimal("0.1"),
+                "supplierId": "SUP-001",
+                "vehicleNumber": "pb-01-ab-1234",
+            },
+        )
+        assert result.netWeightKg == Decimal("1000.2")
+        assert isinstance(result.netWeightKg, Decimal)
+
+        zero_tare = validate_payload(
+            CreateReceiptSchema,
+            {
+                "commodity": "WHEAT",
+                "variety": "SHARBATI",
+                "grossWeightKg": Decimal("500.5"),
+                "tareWeightKg": 0,
+                "supplierId": "SUP-001",
+                "vehicleNumber": "PB-01-AB-1234",
+            },
+        )
+        assert zero_tare.netWeightKg == Decimal("500.5")
+
+    def test_reject_invalid_weights_client_net_quantity_and_missing_fields(self):
+        base = {
+            "commodity": "WHEAT",
+            "variety": "SHARBATI",
+            "grossWeightKg": 35000,
+            "tareWeightKg": 10000,
             "supplierId": "SUP-001",
             "vehicleNumber": "PB-01-AB-1234",
         }
-        result = validate_payload(CreateReceiptSchema, data)
-        assert result.model_dump() == data
-
-    def test_reject_invalid_quantity_or_empty_fields(self):
-        with pytest.raises(ValidationError):
-            validate_payload(
-                CreateReceiptSchema,
-                {
-                    "commodity": "",
-                    "variety": "SHARBATI",
-                    "quantityKg": 25000,
-                    "supplierId": "SUP-001",
-                    "vehicleNumber": "PB-01-AB-1234",
-                },
-            )
-        with pytest.raises(ValidationError):
-            validate_payload(
-                CreateReceiptSchema,
-                {
-                    "commodity": "WHEAT",
-                    "variety": "SHARBATI",
-                    "quantityKg": 0,
-                    "supplierId": "SUP-001",
-                    "vehicleNumber": "PB-01-AB-1234",
-                },
-            )
+        invalid_variants = [
+            {**base, "commodity": ""},
+            {**base, "grossWeightKg": 0},
+            {**base, "grossWeightKg": -100},
+            {**base, "tareWeightKg": -1},
+            {**base, "grossWeightKg": 10000, "tareWeightKg": 10000},
+            {**base, "grossWeightKg": 10000, "tareWeightKg": 12000},
+            {**base, "netWeightKg": 25000},
+            {**base, "quantityKg": 25000},
+            {**base, "vehicleNumber": "AB"},
+            {**base, "vehicleNumber": "A" * 21},
+            {k: v for k, v in base.items() if k != "grossWeightKg"},
+            {k: v for k, v in base.items() if k != "tareWeightKg"},
+            {k: v for k, v in base.items() if k != "vehicleNumber"},
+        ]
+        for payload in invalid_variants:
+            with pytest.raises(ValidationError):
+                validate_payload(CreateReceiptSchema, payload)
 
 
 class TestCreateDispatchSchema:

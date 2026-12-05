@@ -1,5 +1,6 @@
 """Domain models for GrainOS Warehouse Inventory System."""
 
+from decimal import Decimal
 from typing import Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict
 
@@ -7,7 +8,7 @@ MovementType = Literal["RECEIPT", "GOODS_RECEIPT", "DISPATCH"]
 DispatchStatus = Literal["PENDING", "PROCESSED", "FAILED"]
 ReceiptStatus = Literal["RECEIVED", "CANCELLED"]
 
-Number = int | float
+Number = Decimal | int
 
 
 def format_sku(commodity: str, variety: str) -> str:
@@ -62,6 +63,9 @@ class Receipt(BaseModel):
     commodity: str
     variety: str
     sku: Optional[str] = None
+    grossWeightKg: Optional[Number] = None
+    tareWeightKg: Optional[Number] = None
+    netWeightKg: Optional[Number] = None
     quantityKg: Number
     supplierId: str
     vehicleNumber: str

@@ -1,6 +1,7 @@
 """Unit tests for DynamoDB repositories using moto (mirrors repositories.test.ts)."""
 
 from datetime import datetime, timezone
+from decimal import Decimal
 import pytest
 from domain.errors import (
     CapacityExceededError,
@@ -259,6 +260,80 @@ class TestInventoryRepositoryTransactions:
         receipts = inv_repo.list_movements_by_godown("GDN-1", limit=2, movement_type="RECEIPT")
         assert len(receipts) == 2
         assert all(m.type == "RECEIPT" for m in receipts)
+
+    def test_inward_receipt_decimal_weights_exact_stored_values(self, mocked_aws):
+        godown_repo = GodownRepository()
+        inv_repo = InventoryRepository()
+        now = "2026-09-02T10:00:00Z"
+        godown_repo.create_godown(
+            Godown(
+                godownId="GDN-DEC",
+                name="Decimal Godown",
+                location="Punjab",
+                capacityKg=Decimal("1000"),
+                currentStockKg=Decimal("0"),
+                availableCapacityKg=Decimal("1000"),
+                createdAt=now,
+                updatedAt=now,
+            )
+        )
+
+        gross = Decimal("100.35")
+        tare = Decimal("20.15")
+        net = gross - tare  # Decimal("80.20")
+
+        inv_repo.execute_inward_receipt_transaction(
+            receipt=Receipt(
+                receiptId="RCP-DEC-1",
+                godownId="GDN-DEC",
+                commodity="WHEAT",
+                variety="SHARBATI",
+                grossWeightKg=gross,
+                tareWeightKg=tare,
+                netWeightKg=net,
+                quantityKg=net,
+                supplierId="SUP-1",
+                vehicleNumber="PB-10-AZ-1234",
+                receivedAt=now,
+                status="RECEIVED",
+            ),
+            movement=StockMovement(
+                movementId="MOV-DEC-1",
+                godownId="GDN-DEC",
+                type="RECEIPT",
+                commodity="WHEAT",
+                variety="SHARBATI",
+                quantityKg=net,
+                referenceId="RCP-DEC-1",
+                timestamp=now,
+            ),
+        )
+
+        table = mocked_aws["table"]
+        raw_receipt = table.get_item(Key={"PK": "RECEIPT#RCP-DEC-1", "SK": "METADATA"})["Item"]
+        assert raw_receipt["grossWeightKg"] == Decimal("100.35")
+        assert raw_receipt["tareWeightKg"] == Decimal("20.15")
+        assert raw_receipt["netWeightKg"] == Decimal("80.2")
+        assert raw_receipt["quantityKg"] == Decimal("80.2")
+        assert isinstance(raw_receipt["netWeightKg"], Decimal)
+
+        raw_movement = table.get_item(
+            Key={"PK": "GODOWN#GDN-DEC", "SK": f"MOVEMENT#{now}#MOV-DEC-1"}
+        )["Item"]
+        assert raw_movement["quantityKg"] == Decimal("80.2")
+        assert isinstance(raw_movement["quantityKg"], Decimal)
+
+        raw_inventory = table.get_item(
+            Key={"PK": "GODOWN#GDN-DEC", "SK": "INVENTORY#WHEAT#SHARBATI"}
+        )["Item"]
+        assert raw_inventory["quantityKg"] == Decimal("80.2")
+        assert isinstance(raw_inventory["quantityKg"], Decimal)
+
+        raw_godown = table.get_item(Key={"PK": "GODOWN#GDN-DEC", "SK": "METADATA"})["Item"]
+        assert raw_godown["currentStockKg"] == Decimal("80.2")
+        assert raw_godown["availableCapacityKg"] == Decimal("919.8")
+        assert isinstance(raw_godown["currentStockKg"], Decimal)
+        assert isinstance(raw_godown["availableCapacityKg"], Decimal)
 
 
 class TestDispatchRepository:

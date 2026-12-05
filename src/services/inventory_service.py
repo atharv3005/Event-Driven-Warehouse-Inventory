@@ -1,6 +1,7 @@
 """Inventory business logic service."""
 
 from datetime import datetime, timezone
+from decimal import Decimal
 import json
 import time
 from typing import Optional
@@ -27,6 +28,7 @@ from repositories.idempotency_repository import IdempotencyRepository, idempoten
 from repositories.inventory_repository import InventoryRepository, inventory_repository
 from utils.logger import logger
 from utils.metrics import MetricUnit, metrics
+from utils.response import serialize_json
 from validation.schemas import CreateGodownSchema, CreateReceiptSchema, QueryMovementsSchema
 
 
@@ -81,7 +83,7 @@ class InventoryService:
         ]
 
         utilization = (
-            round((godown.currentStockKg / godown.capacityKg) * 100, 2)
+            float(round((Decimal(str(godown.currentStockKg)) / Decimal(str(godown.capacityKg))) * 100, 2))
             if godown.capacityKg > 0
             else 0.0
         )
@@ -141,12 +143,13 @@ class InventoryService:
             cached = self.idempotency_repo.get_idempotency_record(idempotency_key)
             if cached:
                 logger.info("Idempotency hit for inward receipt", extra={"idempotencyKey": idempotency_key})
-                return Receipt(**json.loads(cached.responseBody)), True
+                return Receipt(**json.loads(cached.responseBody, parse_float=Decimal)), True
 
+        net_weight = input_data.netWeightKg
         godown = self.get_godown(godown_id)
-        if godown.availableCapacityKg < input_data.quantityKg:
+        if godown.availableCapacityKg < net_weight:
             raise CapacityExceededError(
-                godown_id, input_data.quantityKg, godown.availableCapacityKg
+                godown_id, net_weight, godown.availableCapacityKg
             )
 
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -160,7 +163,10 @@ class InventoryService:
             commodity=input_data.commodity,
             variety=input_data.variety,
             sku=sku,
-            quantityKg=input_data.quantityKg,
+            grossWeightKg=input_data.grossWeightKg,
+            tareWeightKg=input_data.tareWeightKg,
+            netWeightKg=net_weight,
+            quantityKg=net_weight,
             supplierId=input_data.supplierId,
             vehicleNumber=input_data.vehicleNumber,
             receivedAt=now,
@@ -174,7 +180,7 @@ class InventoryService:
             commodity=input_data.commodity,
             variety=input_data.variety,
             sku=sku,
-            quantityKg=input_data.quantityKg,
+            quantityKg=net_weight,
             referenceId=receipt_id,
             timestamp=now,
         )
@@ -185,7 +191,7 @@ class InventoryService:
             idempotency_record = IdempotencyRecord(
                 idempotencyKey=idempotency_key,
                 responseCode=201,
-                responseBody=receipt.model_dump_json(),
+                responseBody=serialize_json(receipt.model_dump(exclude_none=True)),
                 createdAt=now,
                 ttl=ttl,
             )
@@ -196,7 +202,7 @@ class InventoryService:
             idempotency_record=idempotency_record,
         )
 
-        metrics.add_metric(name="GrainReceivedKg", unit=MetricUnit.Count, value=input_data.quantityKg)
+        metrics.add_metric(name="GrainReceivedKg", unit=MetricUnit.Count, value=net_weight)
         metrics.add_metric(name="ReceiptsCount", unit=MetricUnit.Count, value=1)
 
         return receipt, False

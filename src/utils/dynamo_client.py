@@ -42,11 +42,7 @@ def to_dynamodb_value(value: Any) -> Any:
 
 
 def from_dynamodb_value(value: Any) -> Any:
-    """Recursively convert DynamoDB Decimals back to int or float."""
-    if isinstance(value, Decimal):
-        if value == int(value):
-            return int(value)
-        return float(value)
+    """Recursively preserve DynamoDB Decimals without converting to Python float."""
     if isinstance(value, dict):
         return {k: from_dynamodb_value(v) for k, v in value.items()}
     if isinstance(value, list):

@@ -1,5 +1,6 @@
 """Domain-specific custom errors for GrainOS."""
 
+from decimal import Decimal
 from typing import Any, Optional
 
 
@@ -52,7 +53,12 @@ class CapacityExceededError(DomainError):
     status_code = 422
     error_code = "CAPACITY_EXCEEDED"
 
-    def __init__(self, godown_id: str, requested_kg: int | float, available_kg: int | float) -> None:
+    def __init__(
+        self,
+        godown_id: str,
+        requested_kg: int | float | Decimal,
+        available_kg: int | float | Decimal,
+    ) -> None:
         self.godown_id = godown_id
         self.requested_kg = requested_kg
         self.available_kg = available_kg
@@ -70,8 +76,8 @@ class InsufficientStockError(DomainError):
         godown_id: str,
         commodity: str,
         variety: str,
-        requested_kg: int | float,
-        available_kg: int | float,
+        requested_kg: int | float | Decimal,
+        available_kg: int | float | Decimal,
     ) -> None:
         self.godown_id = godown_id
         self.commodity = commodity
