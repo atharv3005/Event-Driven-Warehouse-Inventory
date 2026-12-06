@@ -26,6 +26,7 @@ Globals:
       - arm64
     Timeout: 15
     MemorySize: 512
+    PermissionsBoundary: !Sub "arn:aws:iam::${AWS::AccountId}:policy/GrainOS-LambdaPermissionsBoundary"
     Environment:
       Variables:
         POWERTOOLS_SERVICE_NAME: GrainOS-InventoryBackend

@@ -27,6 +27,9 @@ class TestSamTemplateAndAlarms:
         fn_globals = tpl["Globals"]["Function"]
         assert fn_globals["Runtime"] == "python3.13"
         assert fn_globals["CodeUri"] == "src/"
+        assert fn_globals["PermissionsBoundary"] == {
+            "!Sub": "arn:aws:iam::${AWS::AccountId}:policy/GrainOS-LambdaPermissionsBoundary"
+        }
         env_vars = fn_globals["Environment"]["Variables"]
         assert env_vars["POWERTOOLS_SERVICE_NAME"] == "GrainOS-InventoryBackend"
         assert env_vars["POWERTOOLS_METRICS_NAMESPACE"] == "GrainOS/Inventory"
