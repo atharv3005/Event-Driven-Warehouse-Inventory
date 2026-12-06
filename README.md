@@ -1,5 +1,6 @@
 # Event-Driven Warehouse Inventory Backend
 
+[![GrainOS CI/CD](https://github.com/atharv3005/Event-Driven-Warehouse-Inventory/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/atharv3005/Event-Driven-Warehouse-Inventory/actions/workflows/ci-cd.yml)
 [![Node.js](https://img.shields.io/badge/Node.js-22.x-green.svg)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue.svg)](https://www.typescriptlang.org/)
 [![AWS SAM](https://img.shields.io/badge/AWS-SAM-orange.svg)](https://aws.amazon.com/serverless/sam/)
