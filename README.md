@@ -414,3 +414,8 @@ sam local start-api
 # Invoke function with sample event payload
 sam local invoke CreateReceiptFunction -e events/create-receipt.json
 ```
+
+### CI/CD (GitHub Actions & OIDC)
+- **Pull requests (`main`)**: Run `pytest -v`, `sam validate --lint`, and `sam build` with read-only permissions and no AWS credentials.
+- **Push to `main`**: Runs the same checks, then deploys to `ap-southeast-2` inside the `production` GitHub environment (with manual reviewer approval) using GitHub OIDC (`vars.AWS_DEPLOY_ROLE_ARN`, no stored AWS access keys).
+- **Deploy IAM Scoping Note**: All 12 Lambda execution roles are capped by `GrainOS-LambdaPermissionsBoundary` (via `Globals.Function.PermissionsBoundary` in `template.yaml`). In `GrainOS-GitHubActions-DeployRole`, Lambda, IAM role, DynamoDB, SQS, S3, CloudFormation, and CloudWatch Alarm mutations are scoped to stack resource names/prefixes and `ap-southeast-2`, while **API Gateway (`/restapis/*`) and Cognito (`userpool/*` / `CreateUserPool`) permissions are region-wide in `ap-southeast-2`** because AWS generates their IDs at creation time.
