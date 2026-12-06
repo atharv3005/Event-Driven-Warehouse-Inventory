@@ -1,4 +1,4 @@
-# Event-Driven Warehouse Inventory Backend (GrainOS)
+# GrainOS Warehouse Inventory Backend
 
 [![GrainOS CI/CD](https://github.com/atharv3005/Event-Driven-Warehouse-Inventory/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/atharv3005/Event-Driven-Warehouse-Inventory/actions/workflows/ci-cd.yml)
 [![Python](https://img.shields.io/badge/Python-3.13-blue.svg)](https://www.python.org/)

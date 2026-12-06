@@ -1,0 +1,2 @@
+# Trigger GitHub Linguist re-indexing for the Python 3.13 codebase
+*.py linguist-detectable=true
